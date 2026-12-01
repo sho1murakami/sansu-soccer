@@ -1047,8 +1047,8 @@ table.st{width:100%;border-collapse:collapse;font-size:17px}
       <div class="set-card">
         <h3>🧮 そろばん</h3>
         <div class="row">
-          <span class="grow">出す問題<small>トップの「そろばん」を押すと、そろばんクイズの「ぜんぶ」（5のともだち・10のともだち・5だまにちゅうい・5かな？10かな？をまぜたもの）がすぐ始まります。1回5問で、3問以上をまちがえずに正解するとシール1枚（ヒントを見て正解した問題も数えます）</small></span>
-          <div class="seg"><button data-act="seg" data-k="soroMode" data-val="add">たしざん</button><button data-act="seg" data-k="soroMode" data-val="sub">ひきざん</button><button data-act="seg" data-k="soroMode" data-val="mix">りょうほう</button></div>
+          <span class="grow">出す問題<small>トップの「そろばん」を押すと、そろばんクイズの「ぜんぶ」（5のともだち・10のともだち・5だまにちゅうい・5かな？10かな？をまぜたもの）がすぐ始まります。1回5問で、3問以上をまちがえずに正解するとシール1枚（ヒントを見て正解した問題も数えます）。「こうご」は、たしざん → ひきざん → たしざん … と1問ずつ交互に出します（5問のうち たしざん3問・ひきざん2問）</small></span>
+          <div class="seg"><button data-act="seg" data-k="soroMode" data-val="alt">こうご</button><button data-act="seg" data-k="soroMode" data-val="add">たしざん</button><button data-act="seg" data-k="soroMode" data-val="sub">ひきざん</button></div>
         </div>
         <div class="row">
           <span class="grow">言い方の選択肢の数<small>2つにすると、まちがえやすい言い方だけが並びます</small></span>
@@ -1362,7 +1362,7 @@ function defaults() {
     stats: { add: blankStats(), sub: blankStats(), mul: blankStats(), soro: blankStats() },
     soroMiss: {},  // そろばんの にがて（そろばんクイズ と おなじ かきかた：'5+9'・'14-9'）
     settings: { speech: true, rate: 1.0, voice: '', sfx: true, input: 'keyboard', auto: true, hint: 'button', order: 'random', rankView: 'auto', priority: 'add', gameCoin: true, gameLimit: 3,
-      soroMode: 'add', soroChoices: 3, soroHint: 'button',  // そろばん
+      soroMode: 'alt', soroAlt: true, soroChoices: 3, soroHint: 'button',  // そろばん（alt＝たしざん・ひきざんを こうごに）
       needAdd: 5, needSub: 0, needMul: 0, needSoro: 5,      // ゲームの カギ：その日に あつめる シール
       mem1: 6, mem2: 8, mem3: 12, iq1: 1, iq2: 2, iq3: 3, pin: '' },
     coins: 0, coinsTotal: 0, gstats: {},  // ゲームの コイン（10まいで シール1まいと こうかん）と きろく
@@ -1409,7 +1409,9 @@ function load() {
     if (D.settings.gameLock === false) for (const k of Object.values(NEED_KEY)) D.settings[k] = 0;
     delete D.settings.gameLock;
     for (const k of Object.values(NEED_KEY)) { const v = Number(D.settings[k]); D.settings[k] = NEED_OPTS.includes(v) ? v : def.settings[k]; }
-    if (!['add', 'sub', 'mix'].includes(D.settings.soroMode)) D.settings.soroMode = 'add';
+    // そろばんを「こうご」に した ばかりの とき：いままでの たしざん・りょうほうは こうごに（いちどだけ。そのあと えらんだ ものは そのまま）
+    if (D.settings.soroMode === 'mix' || (!d.settings || !d.settings.soroAlt)) { if (D.settings.soroMode !== 'sub') D.settings.soroMode = 'alt'; D.settings.soroAlt = true; }
+    if (!['add', 'sub', 'alt'].includes(D.settings.soroMode)) D.settings.soroMode = 'alt';
     D.settings.soroChoices = Number(D.settings.soroChoices) === 2 ? 2 : 3;
     if (D.settings.soroHint !== 'always') D.settings.soroHint = 'button';
     if (!THEMES[D.settings.priority]) D.settings.priority = 'add';
@@ -3474,9 +3476,9 @@ const Soro = (() => {
   for (let m = 1; m <= 18; m++) for (let n = 1; n <= 9; n++) { const kind = classifySub(m, n); if (kind === 'sten' || kind === 'stenfive' || (kind === 'sfive' && m < 10)) ALL.push({ op: 'sub', a: m, n, kind, key: m + '-' + n }); }
 
   const OPS = { add: { name: 'たしざん', op: '+', say: 'たす' }, sub: { name: 'ひきざん', op: '−', say: 'ひく' } };
-  const MODES = { add: 'たしざん', sub: 'ひきざん', mix: 'たしざん・ひきざん' };
+  const MODES = { add: 'たしざん', sub: 'ひきざん', alt: 'たしざん・ひきざん' };
   const LV = { look1: true, look5: true };  // 「ぜんぶ」の コース：1だま・5だまを みて きめる もんだいも だす
-  const mode = () => MODES[S().soroMode] ? S().soroMode : 'add';
+  const mode = () => MODES[S().soroMode] ? S().soroMode : 'alt';
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -3609,17 +3611,21 @@ const Soro = (() => {
   function frameHTML(total, m) { let s = '<span class="sr-tf" aria-hidden="true">'; for (let i = 0; i < total; i++) s += `<i${i < m ? ' class="on"' : ''}></i>`; return s + '</span>'; }
 
   // 「ぜんぶ」の でかた（そろばんクイズ と おなじ）：まちがえた もんだいほど でやすく、おなじ もんだいは 1かいに 1どだけ
-  function pickRound(m) {
-    const ok = p => m === 'mix' || p.op === m;
-    const pool = ALL.filter(ok).map(p => ({ p, w: 1 + 2 * Math.min(D.soroMiss[p.key] || 0, 3) }));
-    const out = [], bag = pool.slice();
-    while (out.length < SORO_N && bag.length) {
+  function draw1(op, n) {
+    const bag = ALL.filter(p => p.op === op).map(p => ({ p, w: 1 + 2 * Math.min(D.soroMiss[p.key] || 0, 3) })), out = [];
+    while (out.length < n && bag.length) {
       let r = Math.random() * bag.reduce((s, x) => s + x.w, 0), i = 0;
       for (; i < bag.length - 1; i++) { r -= bag[i].w; if (r <= 0) break; }
       out.push(bag[i].p);
       bag.splice(i, 1);
     }
     return out;
+  }
+  // こうご：1もんめ たしざん → ひきざん → たしざん … と 1もんずつ いれかわる（5もんなら たしざん 3・ひきざん 2）
+  function pickRound(m) {
+    if (m !== 'alt') return draw1(m, SORO_N);
+    const add = draw1('add', Math.ceil(SORO_N / 2)), sub = draw1('sub', Math.floor(SORO_N / 2));
+    return Array.from({ length: SORO_N }, (_, i) => i % 2 ? sub[i >> 1] : add[i >> 1]);
   }
   function updateMiss(p, first, hinted) {
     const k = p.key, M = D.soroMiss;
@@ -3851,8 +3857,8 @@ const Soro = (() => {
     return p ? `${p.a}${OPS[p.op].op}${p.n}（${phraseText(finalPhrase(p))}）` : '';
   }).filter(Boolean).join('、');
   // シールの「どこで もらったか」：あたらしい もの（add・sub・mix）と、まえの そろばんクイズの コース（l1〜l5・m1〜m5）
-  const courseName = c => c === 'mix' ? MODES.mix : /^(add|l)/.test(c || '') ? 'たしざん' : /^(sub|m)/.test(c || '') ? 'ひきざん' : '';
-  const exText = () => ({ add: 'れい：5 + 9', sub: 'れい：14 − 9', mix: 'れい：5 + 9・14 − 9' })[mode()];
+  const courseName = c => c === 'alt' || c === 'mix' ? MODES.alt : /^(add|l)/.test(c || '') ? 'たしざん' : /^(sub|m)/.test(c || '') ? 'ひきざん' : '';
+  const exText = () => ({ add: 'れい：5 + 9', sub: 'れい：14 − 9', alt: 'れい：5 + 9・14 − 9' })[mode()];
   return { start, stop, next, replay, hint, repeat, skipGoal, rulesHTML, weakText, courseName, exText, MODES };
 })();
 
